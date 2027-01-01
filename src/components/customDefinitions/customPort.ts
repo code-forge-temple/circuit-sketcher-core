@@ -83,9 +83,17 @@ const customPortFactory = (portConstructorName: string) => {
                     const targetPort = this.getCanvas().getBestFigure(event.x, event.y);
 
                     if (targetPort && targetPort instanceof basePort && targetPort !== this) {
-                        const connection = createConnection(this, targetPort);
+                        // draw2d connects IO ports of different nodes by itself: a second wire would lie on top of its own
+                        const connectedByDraw2d = targetPort instanceof draw2d.HybridPort && targetPort.getParent() !== parent;
 
-                        this.getCanvas().add(connection);
+                        if (!connectedByDraw2d) {
+                            // through the command stack, or the wire isn't saved until the next change
+                            const command = new draw2d.command.CommandConnect(this, targetPort, this);
+
+                            command.setConnection(createConnection());
+
+                            this.getCanvas().getCommandStack().execute(command);
+                        }
                     }
                 }
             });

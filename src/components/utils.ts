@@ -117,16 +117,7 @@ export const isWithinVirtualBoundary = (figure: any, OFFSET: number, coords: Coo
     }
 }
 
-export const createConnection = function (sourcePort: any, targetPort: any) {
-    const connection = new CustomConnection();
-
-    if (sourcePort) {
-        connection.setSource(sourcePort);
-        connection.setTarget(targetPort);
-    }
-
-    return connection;
-};
+export const createConnection = () => new CustomConnection();
 
 // hands the file to the browser to save (Obsidian asks where)
 const saveFile = (blob: Blob, fileName: string, extension: string) => {
