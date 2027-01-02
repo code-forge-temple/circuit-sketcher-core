@@ -23,6 +23,10 @@ const PORT_CONSTRUCTOR_TYPES: Record<string, PortType> = {
     CustomHybridPort: PORT_TYPE.IO,
 };
 
+/* A port's edge at rest. draw2d thickens it while the mouse is over the port, and a save at that moment
+ * used to leave the thick edge in the file for good: it is neither saved nor read from a file. */
+const PORT_STROKE = 1;
+
 const customPortFactory = (portConstructorName: string) => {
     let basePort;
 
@@ -153,7 +157,7 @@ const customPortFactory = (portConstructorName: string) => {
         },
         setPersistentAttributes : function (memento: Record<string, any>)
         {
-            this._super(memento);
+            this._super({...memento, stroke: PORT_STROKE});
 
             // Remove all decorations created in the constructor of this element
             this.resetChildren();
@@ -192,6 +196,8 @@ const customPortFactory = (portConstructorName: string) => {
         },
         getPersistentAttributes : function () {
             const memento = this._super();
+
+            memento.stroke = PORT_STROKE;
 
             // Add custom attributes to the memento
             memento.customAttributes = this.customAttributes;

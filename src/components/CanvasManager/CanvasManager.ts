@@ -43,6 +43,9 @@ const VIEW_ENTRY_TYPE = "customDefinitions.CanvasView";
 // what "Save As Image" offers to call the picture (Obsidian lets you change it)
 const IMAGE_FILE_NAME = "circuit";
 
+// Chrome's longest canvas side; past it the png comes out empty
+const MAX_PNG_SIDE = 16384;
+
 /* draw2d dims whatever is being dragged until it is dropped, and nothing in a circuit is meant to be
  * see-through - so a figure is always saved and opened opaque. A save during a drag, or after one
  * that never ended, used to leave faded wires and blocks in a file for good.
@@ -59,6 +62,10 @@ const opaque = (entry: any): any => {
 };
 
 export class CanvasManager extends ObserverCanvas {
+    /* The png's pixels for each canvas unit: two, so that small labels stay sharp. Shown at the circuit's
+     * own size it is a 2x image: <img srcset="... 2x">. A circuit too big for that gets fewer. */
+    public static readonly PNG_DENSITY = 2;
+
     private static instance: CanvasManager | null;
     private static canvasId:string;
     private static onChangeCallback: (() => void) | undefined;
@@ -132,7 +139,7 @@ export class CanvasManager extends ObserverCanvas {
 
     private isEmpty = (): boolean => this.canvas.getFigures().isEmpty();
 
-    // the same picture as the one embedded in notes: the whole circuit at 100%, whatever the view
+    // the same picture as the one embedded in notes: the whole circuit, whatever the view
     private saveAsImage = () => {
         this.toPng()
             .then((png) => exportPngFile(png, IMAGE_FILE_NAME))
@@ -149,6 +156,7 @@ export class CanvasManager extends ObserverCanvas {
     private unload = () => {
         this.removeDragEventListeners();
         this.canvasElement.removeEventListener("contextmenu", this.preventBrowserMenu);
+        this.canvas.getCommandStack().removeEventListener(this.onCommand);
         this.canvas.getCommandStack().removeEventListener(this.triggerChange);
         this.canvas.clear();
         this.canvas.destroy();
@@ -203,6 +211,8 @@ export class CanvasManager extends ObserverCanvas {
             this.addChangeListener(CanvasManager.onChangeCallback);
         }
 
+        // before triggerChange, whose listeners make the picture
+        this.canvas.getCommandStack().addEventListener(this.onCommand);
         this.canvas.getCommandStack().addEventListener(this.triggerChange);
 
 
@@ -215,6 +225,24 @@ export class CanvasManager extends ObserverCanvas {
                 this.canvas.uninstallEditPolicy(policy);
             }
         });
+    }
+
+    /* draw2d draws whatever is added last over the rest, so a node's own ports and wires would cover its
+     * name: the names go back on top */
+    private raiseNames = (): void => {
+        this.canvas.getFigures().each((_i: number, figure: any) => {
+            if (!(figure instanceof CustomBlock)) return;
+
+            figure.getChildren().each((_j: number, label: any) => {
+                label.toFront();
+            });
+        });
+    }
+
+    private onCommand = (event: any): void => {
+        if (event.isPostChangeEvent()) {
+            this.raiseNames();
+        }
     }
 
     private createNode = (coords: Coords): void => {
@@ -318,8 +346,12 @@ export class CanvasManager extends ObserverCanvas {
                  */
                 this.canvas.exportingImage = true;
 
+                const density = Math.min(CanvasManager.PNG_DENSITY, MAX_PNG_SIDE / Math.max(area.w, area.h));
+                const pngWidth = Math.round(area.w * density);
+                const pngHeight = Math.round(area.h * density);
+
                 /* the writer draws the svg as it is shown - zoomed, and cut to what is in sight. For
-                 * the export, size it to the circuit at 1:1 instead (the writer reads the svg right
+                 * the export, size it to the whole circuit instead (the writer reads the svg right
                  * away, so it is back as it was before anything is painted)
                  */
                 const paper = this.canvas.paper;
@@ -335,14 +367,14 @@ export class CanvasManager extends ObserverCanvas {
                 const identityTransforms = [...paper.canvas.querySelectorAll("[gradientTransform]")]
                     .filter((gradient: Element) => gradient.getAttribute("gradientTransform") === IDENTITY_MATRIX);
 
-                paper.setSize(area.w, area.h);
+                paper.setSize(pngWidth, pngHeight);
                 paper.setViewBox(area.x, area.y, area.w, area.h);
                 identityTransforms.forEach((gradient) => gradient.removeAttribute("gradientTransform"));
 
                 try {
                     writer.marshal(this.canvas, (png: string) => {
                         resolve(png);
-                    }, {x: 0, y: 0, w: area.w, h: area.h});
+                    }, {x: 0, y: 0, w: pngWidth, h: pngHeight});
                 } finally {
                     identityTransforms.forEach((gradient) => gradient.setAttribute("gradientTransform", IDENTITY_MATRIX));
                     paper.setSize(width, height);
@@ -431,6 +463,7 @@ export class CanvasManager extends ObserverCanvas {
 
         this.reader.unmarshal(this.canvas, entries.filter((entry) => entry?.type !== VIEW_ENTRY_TYPE).map(opaque));
 
+        this.raiseNames();
         this.restoreZoom(view?.zoom ?? 1);
     }
 
